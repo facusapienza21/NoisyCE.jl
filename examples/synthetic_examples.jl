@@ -31,8 +31,8 @@ using Brownian
 
 const figure_folder = joinpath(@__DIR__, "figures")
 
-# const N = 10000
-const N = 1000000
+const N = 10000
+# const N = 1000000
 
 # Per-dataset embedding dimension d, lag τ, and saveat δt.
 # Each continuous simulation runs from t=0 to N*δt (time-independent models).
@@ -127,7 +127,7 @@ x_ou, σ_ou = let
 end
 
 # Fractional Brownian Motion
-H_fbm = 0.91   # Hurst exponent: H < 0.5 antipersistent, H = 0.5 Brownian, H > 0.5 persistent
+H_fbm = 0.90   # Hurst exponent: H < 0.5 antipersistent, H = 0.5 Brownian, H > 0.5 persistent
 x_fbm, σ_fbm = let
     # p = FBM(0.0:(1/N):1.0, H_fbm)
     p = FBM(0.0:1.0:(N), H_fbm)
@@ -241,11 +241,11 @@ println("Done.")
 maj_ext(probs) = [0.0; majorization_curve(probs)]
 
 N_plot       = 200
-plot_idx_disc     = 9800:9900
-plot_idx_logis    = 9800:9859
+plot_idx_disc     = (N - N_plot):(N - N_plot + 39) |> collect
+plot_idx_logis    = (N - N_plot):(N - N_plot + 39) |> collect
 plot_idx_cont     = (N - N_plot + 1):N |> collect
 # Inset: consecutive original samples so individual data points are visible.
-n_inset      = 20           # number of consecutive original samples to show
+n_inset      = 10           # number of consecutive original samples to show
 inset_start  = N - N_plot + 10           # starting original index (late in signal)
 inset_orig   = inset_start:(inset_start + n_inset - 1)
 α_level     = 0.05
@@ -264,7 +264,7 @@ lay = @layout [grid(5, 4); b{0.07h}]
 fig = plot(layout=lay, size=(1150, 1350), dpi=600,
            guidefontsize=8, tickfontsize=7, legendfontsize=7,
            framestyle=:axes, grid=:none,
-           left_margin=0Plots.mm, right_margin=0Plots.mm,
+           left_margin=8Plots.mm, right_margin=0Plots.mm,
            top_margin=2Plots.mm, bottom_margin=2Plots.mm,
            legend=false)
 
@@ -316,8 +316,10 @@ function draw_row!(row, x_clean, ε_white, d_ds, τ_ds, Δt_ds, t_axis, xlabel_t
     # Inset panel: consecutive original samples with lines + scatter
     plot!(fig; inset=(sp_ts, bbox(0.54, 0.50, 0.43, 0.45)), subplot=sp_inset,
           framestyle=:box, grid=false, xticks=nothing, yticks=nothing,
-          background_color_inside=RGBA(1,1,1,0.85))
-    for (i, ts) in enumerate(noisy_ts)
+          background_color_inside=:white)
+    inset_snr_idx = round.(Int, range(1, n_SNR_grad; length=5))
+    for i in inset_snr_idx
+        ts = noisy_ts[i]
         plot!(fig, t_inset_orig, ts[inset_orig];
               subplot=sp_inset, color=SNR_colors[i], linewidth=1.0, alpha=0.3, label="")
         scatter!(fig, t_inset_orig, ts[inset_orig];
@@ -541,6 +543,8 @@ cp1 = draw_CH_panel(H_henon_c,  C_henon_c,  HC_henon_snr,  CH_henon_curves,  "H\
 cp2 = draw_CH_panel(H_logis_c,  C_logis_c,  HC_logis_snr,  CH_logis_curves,  "Logistic Map";            show_ylabel=false, show_xlabel=false)
 cp3 = draw_CH_panel(H_lorenz_c, C_lorenz_c, HC_lorenz_snr, CH_lorenz_curves, "Lorenz";                  show_ylabel=false, show_xlabel=false)
 cp4 = draw_CH_panel(H_ou_c,     C_ou_c,     HC_ou_snr,     CH_ou_curves,     "Ornstein\u2013Uhlenbeck"; show_ylabel=true,  show_xlabel=true)
+plot!(cp4, Shape([0.92, 1.0, 1.0, 0.92], [0.0, 0.0, 0.15, 0.15]);
+      linecolor=:black, linewidth=1.2, linestyle=:dot, fillalpha=0.0, label="")
 cp5 = draw_CH_panel(H_fbm_c,    C_fbm_c,    HC_fbm_snr,    CH_fbm_curves,    "fBm (H=$H_fbm)";          show_ylabel=false, show_xlabel=true)
 
 # Zoom panel: OU process near H ~ 1, C ~ 0
@@ -560,6 +564,7 @@ cp_zoom = let
 
     plot!(p, Hmax, Cmax; color=:black, linewidth=0.9, linestyle=:dash, label="")
     plot!(p, Hmin, Cmin; color=:black, linewidth=0.9, linestyle=:dash, label="")
+    shade_admissible_noise!(p, H_ou_c, C_ou_c, Hmax, Cmax, Hmin, Cmin; color=:steelblue, alpha=0.20)
 
     plot!(p, [H_ou_c; Hs], [C_ou_c; Cs]; color=:gray, linewidth=0.8, alpha=0.5, label="")
     for i in eachindex(SNR_grad)
