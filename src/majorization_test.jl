@@ -25,7 +25,7 @@ The test statistic is T = min_k (S_k(p̂) - S_k(q̂)) over k = 1, …, d-1,
 where S_k(p) is the k-th partial sum of p sorted descending (majorization curve).
 Rejection for sufficiently negative T.
 
-Constraints where both S_k(p̂) and S_k(q̂) exceed `thresh = 1 - 1/√n_eff` are
+Constraints where both S_k(p̂) and S_k(q̂) exceed `thresh = 1 - 1/n_eff` are
 excluded before selection and testing: the gap there is a difference of two
 near-cancelling numbers and σ̂_k → 0, making the standardised ratio unreliable.
 
