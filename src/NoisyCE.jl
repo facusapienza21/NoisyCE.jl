@@ -1,6 +1,7 @@
 module NoisyCE
 
 using ComplexityMeasures
+using StatsOrdinalPatterns
 using DifferentialEquations
 using StochasticDiffEq
 using LinearAlgebra

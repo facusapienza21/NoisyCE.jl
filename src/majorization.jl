@@ -1,5 +1,13 @@
-export majorization_curve, maj_stats, transition_matrix, ds_stats
+export transition_matrix, ds_stats
 
+# ------------------------------------------------------------------------------
+# Moved to ComplexityMeasures.jl (src/core/majorization.jl):
+#   majorization_curve(p)  ->  lorenz_curve(p)
+#   maj_stats(p, q)        ->  majorizes(p, q; atol) and majorization_gaps(p, q)
+# The old implementations are kept below, commented out, for reference.
+# ------------------------------------------------------------------------------
+
+#=
 """
     majorization_curve(probs)
 
@@ -22,6 +30,7 @@ function maj_stats(p, q)
     pass = count(>=(0), gaps)
     return pass, n - pass, maximum(gaps), minimum(gaps)
 end
+=#
 
 """
     transition_matrix(x_clean, x_noisy, est, n_pat) -> Matrix{Float64}

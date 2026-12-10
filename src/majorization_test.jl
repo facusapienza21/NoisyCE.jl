@@ -1,3 +1,16 @@
+# ------------------------------------------------------------------------------
+# Moved to StatsOrdinalPatterns.jl (src/op/op_majorization_functions.jl):
+#   majorization_test(p̂, q̂, n1, n2; B, α, c)
+#     ->  test_op_majorization(p, q, n_p, n_q, n_boot; alpha, c)        (multinomial)
+#     ->  test_op_majorization(x, y, n_boot; method, m, d, block_size)  (from series)
+# Differences: σ̂_k is the bootstrap standard deviation of the gaps instead of the
+# delta-method formula, and the result is an OPMajorizationTestResult with fields
+# stat, boot_pval, boot_reject, boot_dist, gaps, sigma, selected (was a NamedTuple
+# with T_obs, p_value, reject, gaps, σ̂, selected).
+# The old implementation is kept below, commented out, for reference.
+# ------------------------------------------------------------------------------
+
+#=
 export majorization_test
 
 """
@@ -148,3 +161,4 @@ function _multinomial_draw(p::AbstractVector, n::Int)
     counts[d] = remaining
     return counts
 end
+=#
