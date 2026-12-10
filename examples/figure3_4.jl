@@ -39,6 +39,7 @@ maj_ext(probs) = [0.0; lorenz_curve(probs)]
 # ------------------------------------------------------------
 
 const figure_folder = joinpath(@__DIR__, "figures")
+mkpath(figure_folder)
 
 const N = 10000
 # const N = 1000000

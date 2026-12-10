@@ -208,6 +208,7 @@ colsize!(fig.layout, 4, Relative(0.333))
 # Remove row gap between the two zoom rows
 rowgap!(fig.layout, 1, 0)
 
+mkpath(joinpath(@__DIR__, "figures"))
 save(joinpath(@__DIR__, "figures", "figure2.png"), fig; px_per_unit=4)
 save(joinpath(@__DIR__, "figures", "figure2.pdf"), fig)
 println("\nSaved figures/figure2.png and .pdf")
