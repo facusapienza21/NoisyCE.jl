@@ -78,9 +78,9 @@ block_size(d, τ) = (d - 1) * τ           # span of one ordinal pattern
 
 function majorization_pvalue(x_clean, x_noisy, d, τ)
     if sampling == :multinomial
-        r = test_op_majorization(x_clean, x_noisy, B_test; method=:multinomial, m=d, d=τ)
+        r = test_op_majorization(x_clean, x_noisy, B_test; m=d, d=τ)
     elseif sampling == :blockbootstrap
-        r = test_op_majorization(x_clean, x_noisy, B_test; method=:blockbootstrap, m=d, d=τ,
+        r = test_op_majorization(x_clean, x_noisy, B_test; m=d, d=τ,
                                  block_size=block_size(d, τ))
     else
         error("unknown sampling = $sampling; use :multinomial or :blockbootstrap")
