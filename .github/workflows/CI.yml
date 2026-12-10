@@ -35,18 +35,17 @@ jobs:
   examples-env:
     # Checks that the pinned environment used for the paper figures can be installed
     # from scratch (including the GitHub-pinned packages) and that its packages load.
+    # Julia 1.10.6 does not start on recent glibc (>= 2.41, as in the current ubuntu-latest
+    # image: libopenlibm requires an executable stack), so it runs in the official Docker
+    # image, which is based on an older Debian.
     name: Examples environment - Julia 1.10.6
     runs-on: ubuntu-latest
+    container: julia:1.10.6
     timeout-minutes: 60
     permissions:
-      actions: write
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: julia-actions/setup-julia@v3
-        with:
-          version: '1.10.6'
-      - uses: julia-actions/cache@v3
       - name: Instantiate and load
         env:
           JULIA_PKG_PRECOMPILE_AUTO: 0
