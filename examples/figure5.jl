@@ -3,6 +3,10 @@
 #   - Figure 5 (majorization_max_noise),
 # Author : Facundo Sapienza
 # Date   : 2026-07-20
+#
+# Run from the root of the repository:
+#   julia --project=examples examples/figure5.jl
+# The script activates the examples environment itself. Figures are written to examples/figures/.
 # ============================================================
 
 ENV["GKSwstype"] = "100"
@@ -10,11 +14,11 @@ ENV["GKSwstype"] = "100"
 import Pkg
 Pkg.activate(@__DIR__)
 
-using Revise
 using NoisyCE
 using Plots
 using LaTeXStrings
 using ComplexityMeasures
+using StatsOrdinalPatterns: test_op_majorization
 using DifferentialEquations
 using StochasticDiffEq
 using Statistics
@@ -35,6 +39,27 @@ mkpath(figure_folder)
 const B_boot = 1000
 const N_rep  = 100    # repetitions for the crossing-SNR histograms
 
+# Majorization test (H₀: p_σ ≻ p_obs, the noisy model majorizes the observations), see
+# `test_op_majorization` in StatsOrdinalPatterns. `sampling` is the resampling scheme:
+#   :multinomial    - patterns treated as i.i.d., counts resampled from a multinomial
+#   :blockbootstrap - moving-block resampling of the pattern sequence, block length
+#                     `block_size(d, τ)`, which preserves the dependence between
+#                     patterns computed over overlapping windows
+const sampling   = :blockbootstrap
+block_size(d, τ) = (d - 1) * τ           # span of one ordinal pattern
+
+function majorization_pvalue(x_model, x_obs, d, τ)
+    if sampling == :multinomial
+        r = test_op_majorization(x_model, x_obs, B_boot; m=d, d=τ)
+    elseif sampling == :blockbootstrap
+        r = test_op_majorization(x_model, x_obs, B_boot; m=d, d=τ,
+                                 block_size=block_size(d, τ))
+    else
+        error("unknown sampling = $sampling; use :multinomial or :blockbootstrap")
+    end
+    return r.boot_pval
+end
+
 # Per-dataset embedding parameters (same as example_majorization.jl)
 d_henon  = 5;  τ_henon  = 1;  δt_lorenz = 0.1;  δt_ou = 0.1
 d_logis  = 6;  τ_logis  = 1
@@ -54,19 +79,12 @@ n_SNR           = length(SNR_sweep)
 
 # N values to compare
 N_values  = [2000, 4000, 8000]
-N_labels  = ["N = 2 000", "N = 4 000", "N = 8 000"]
+N_labels  = ["N = 2000", "N = 4000", "N = 8000"]
 N_colors  = [RGB(0.161, 0.502, 0.725),   # blue
              RGB(0.898, 0.553, 0.000),   # orange
              RGB(0.753, 0.224, 0.169)]   # red
 N_lstyles = [:dot, :dash, :solid]
 N_lwidths = [2.2, 2.5, 3.0]
-
-# ------------------------------------------------------------
-# Ordinal utilities
-# ------------------------------------------------------------
-
-_ord_probs(x, d, τ) = vec(first(allprobabilities_and_outcomes(OrdinalPatterns(; m=d, τ=τ), x)))
-_n_pat(N, d, τ)     = N - (d - 1) * τ
 
 # ------------------------------------------------------------
 # Signal generators (parameterised by N and an offset/seed for different realisations)
@@ -147,17 +165,15 @@ for (ni, N_i) in enumerate(N_values)
     x_o, σ_o = gen_ou(N_i, 0)
     x_f, σ_f = gen_fbm(N_i, 0)
 
+    # Observations: the model with noise at the true level SNR_obs
     rng_obs = MersenneTwister(123)
-    prob_h_obs = _ord_probs(x_h .+ SNR_obs .* σ_h .* randn(rng_obs, N_i), d_henon,  τ_henon)
-    prob_q_obs = _ord_probs(x_q .+ SNR_obs .* σ_q .* randn(rng_obs, N_i), d_logis,  τ_logis)
-    prob_l_obs = _ord_probs(x_l .+ SNR_obs .* σ_l .* randn(rng_obs, N_i), d_lorenz, τ_lorenz)
-    prob_o_obs = _ord_probs(x_o .+ SNR_obs .* σ_o .* randn(rng_obs, N_i), d_ou,     τ_ou)
-    prob_f_obs = _ord_probs(x_f .+ SNR_obs .* σ_f .* randn(rng_obs, N_i), d_fbm,    τ_fbm)
+    x_h_obs = x_h .+ SNR_obs .* σ_h .* randn(rng_obs, N_i)
+    x_q_obs = x_q .+ SNR_obs .* σ_q .* randn(rng_obs, N_i)
+    x_l_obs = x_l .+ SNR_obs .* σ_l .* randn(rng_obs, N_i)
+    x_o_obs = x_o .+ SNR_obs .* σ_o .* randn(rng_obs, N_i)
+    x_f_obs = x_f .+ SNR_obs .* σ_f .* randn(rng_obs, N_i)
 
-    n_h = _n_pat(N_i, d_henon,  τ_henon);  n_q = _n_pat(N_i, d_logis,  τ_logis)
-    n_l = _n_pat(N_i, d_lorenz, τ_lorenz); n_o = _n_pat(N_i, d_ou,     τ_ou)
-    n_f = _n_pat(N_i, d_fbm,    τ_fbm)
-
+    Random.seed!(2026 + N_i)   # global RNG, used by the bootstrap inside the test
     rng_sw = MersenneTwister(42)
     ε_h = randn(rng_sw, N_i); ε_q = randn(rng_sw, N_i); ε_l = randn(rng_sw, N_i)
     ε_o = randn(rng_sw, N_i); ε_f = randn(rng_sw, N_i)
@@ -168,16 +184,11 @@ for (ni, N_i) in enumerate(N_values)
 
     print("  p-value sweep: ")
     for (j, snr) in enumerate(SNR_sweep)
-        ph = _ord_probs(x_h .+ snr .* σ_h .* ε_h, d_henon,  τ_henon)
-        pq = _ord_probs(x_q .+ snr .* σ_q .* ε_q, d_logis,  τ_logis)
-        pl = _ord_probs(x_l .+ snr .* σ_l .* ε_l, d_lorenz, τ_lorenz)
-        po = _ord_probs(x_o .+ snr .* σ_o .* ε_o, d_ou,     τ_ou)
-        pf = _ord_probs(x_f .+ snr .* σ_f .* ε_f, d_fbm,    τ_fbm)
-        pv_h[j] = majorization_test(ph, prob_h_obs, n_h, n_h; B=B_boot).p_value
-        pv_q[j] = majorization_test(pq, prob_q_obs, n_q, n_q; B=B_boot).p_value
-        pv_l[j] = majorization_test(pl, prob_l_obs, n_l, n_l; B=B_boot).p_value
-        pv_o[j] = majorization_test(po, prob_o_obs, n_o, n_o; B=B_boot).p_value
-        pv_f[j] = majorization_test(pf, prob_f_obs, n_f, n_f; B=B_boot).p_value
+        pv_h[j] = majorization_pvalue(x_h .+ snr .* σ_h .* ε_h, x_h_obs, d_henon,  τ_henon)
+        pv_q[j] = majorization_pvalue(x_q .+ snr .* σ_q .* ε_q, x_q_obs, d_logis,  τ_logis)
+        pv_l[j] = majorization_pvalue(x_l .+ snr .* σ_l .* ε_l, x_l_obs, d_lorenz, τ_lorenz)
+        pv_o[j] = majorization_pvalue(x_o .+ snr .* σ_o .* ε_o, x_o_obs, d_ou,     τ_ou)
+        pv_f[j] = majorization_pvalue(x_f .+ snr .* σ_f .* ε_f, x_f_obs, d_fbm,    τ_fbm)
         print("\r  p-value sweep: $(j)/$(n_SNR)")
     end
     println("  done.")
@@ -193,29 +204,24 @@ for (ni, N_i) in enumerate(N_values)
         xr_f, σr_f = gen_fbm(N_i, rep)
 
         rng_obs_r = MersenneTwister(123 + rep * 1000)
-        pr_h_obs = _ord_probs(xr_h .+ SNR_obs .* σr_h .* randn(rng_obs_r, N_i), d_henon,  τ_henon)
-        pr_q_obs = _ord_probs(xr_q .+ SNR_obs .* σr_q .* randn(rng_obs_r, N_i), d_logis,  τ_logis)
-        pr_l_obs = _ord_probs(xr_l .+ SNR_obs .* σr_l .* randn(rng_obs_r, N_i), d_lorenz, τ_lorenz)
-        pr_o_obs = _ord_probs(xr_o .+ SNR_obs .* σr_o .* randn(rng_obs_r, N_i), d_ou,     τ_ou)
-        pr_f_obs = _ord_probs(xr_f .+ SNR_obs .* σr_f .* randn(rng_obs_r, N_i), d_fbm,    τ_fbm)
-
-        nr_h = _n_pat(N_i, d_henon,  τ_henon);  nr_q = _n_pat(N_i, d_logis,  τ_logis)
-        nr_l = _n_pat(N_i, d_lorenz, τ_lorenz); nr_o = _n_pat(N_i, d_ou,     τ_ou)
-        nr_f = _n_pat(N_i, d_fbm,    τ_fbm)
+        xr_h_obs = xr_h .+ SNR_obs .* σr_h .* randn(rng_obs_r, N_i)
+        xr_q_obs = xr_q .+ SNR_obs .* σr_q .* randn(rng_obs_r, N_i)
+        xr_l_obs = xr_l .+ SNR_obs .* σr_l .* randn(rng_obs_r, N_i)
+        xr_o_obs = xr_o .+ SNR_obs .* σr_o .* randn(rng_obs_r, N_i)
+        xr_f_obs = xr_f .+ SNR_obs .* σr_f .* randn(rng_obs_r, N_i)
 
         rng_sw_r = MersenneTwister(42 + rep * 1000)
         εr_h = randn(rng_sw_r, N_i); εr_q = randn(rng_sw_r, N_i); εr_l = randn(rng_sw_r, N_i)
         εr_o = randn(rng_sw_r, N_i); εr_f = randn(rng_sw_r, N_i)
 
-        sigs = [(xr_h, σr_h, εr_h, pr_h_obs, nr_h, d_henon,  τ_henon),
-                (xr_q, σr_q, εr_q, pr_q_obs, nr_q, d_logis,  τ_logis),
-                (xr_l, σr_l, εr_l, pr_l_obs, nr_l, d_lorenz, τ_lorenz),
-                (xr_o, σr_o, εr_o, pr_o_obs, nr_o, d_ou,     τ_ou),
-                (xr_f, σr_f, εr_f, pr_f_obs, nr_f, d_fbm,    τ_fbm)]
+        sigs = [(xr_h, σr_h, εr_h, xr_h_obs, d_henon,  τ_henon),
+                (xr_q, σr_q, εr_q, xr_q_obs, d_logis,  τ_logis),
+                (xr_l, σr_l, εr_l, xr_l_obs, d_lorenz, τ_lorenz),
+                (xr_o, σr_o, εr_o, xr_o_obs, d_ou,     τ_ou),
+                (xr_f, σr_f, εr_f, xr_f_obs, d_fbm,    τ_fbm)]
 
-        for (si, (xc, σc, εc, p_obs, nc, dc, τc)) in enumerate(sigs)
-            pv_rep = [majorization_test(_ord_probs(xc .+ snr .* σc .* εc, dc, τc),
-                                        p_obs, nc, nc; B=B_boot).p_value
+        for (si, (xc, σc, εc, x_obs, dc, τc)) in enumerate(sigs)
+            pv_rep = [majorization_pvalue(xc .+ snr .* σc .* εc, x_obs, dc, τc)
                       for snr in SNR_sweep_cross[2:end]]   # skip snr=0 (trivially passes)
             rejected = SNR_sweep_cross[2:end][pv_rep .< α_level]
             crossing_by_N[ni][si][rep] = isempty(rejected) ? NaN : minimum(rejected)
@@ -238,6 +244,17 @@ signal_emb    = ["d=$d_henon, τ=$τ_henon", "d=$d_logis, τ=$τ_logis",
 
 hist_bins = range(0.0, 0.20; step=0.01)
 
+# p-values are plotted on a "shifted logit" scale centred at α (so p = α sits at y = 0),
+# which stretches out the region near the significance threshold that a linear [0, 1]
+# axis compresses. p is clamped away from {0, 1} so the log-ratio stays finite for
+# bootstrap p-values that are exactly 0 or 1.
+shifted_logit(p, α=α_level) = (pc = clamp(p, 1e-4, 1 - 1e-4);
+                               log10((pc * (1 - α)) / (α * (1 - pc))))
+p_ticks = [0.0001, 0.001, 0.01, 0.05, 0.2, 0.5, 0.8, 0.95, 0.99, 0.999]
+y_ticks = shifted_logit.(p_ticks)
+y_lo    = shifted_logit(0.0) - 0.1
+y_hi    = shifted_logit(1.0) + 0.1
+
 fig = plot(layout=@layout([[grid(1, 5){0.45h}; grid(3, 5)] b{0.10w}]),
            size=(1980, 850), dpi=300,
            guidefontsize=9, tickfontsize=8, legendfontsize=9,
@@ -249,20 +266,22 @@ fig = plot(layout=@layout([[grid(1, 5){0.45h}; grid(3, 5)] b{0.10w}]),
 for sp in 1:5
     fp = sp == 1
     # ---- row 1: p-value curves (subplots 1–5) ----
-    hline!(fig, [α_level]; subplot=sp, color=:gray, linewidth=1.0, label="")
-    plot!(fig, Shape([-0.005, 0.21, 0.21, -0.005], [0.0, 0.0, α_level, α_level]);
-          subplot=sp, fillcolor=:gray, fillalpha=0.2, linewidth=0, label="")
+    # Rejection region p < α shaded, threshold as a solid line (y = 0 on this scale)
+    plot!(fig, Shape([-0.005, 0.21, 0.21, -0.005], [y_lo, y_lo, 0.0, 0.0]);
+          subplot=sp, fillcolor=:firebrick, fillalpha=0.08, linewidth=0, label="")
+    hline!(fig, [0.0]; subplot=sp, color=:firebrick, linewidth=1.0, alpha=0.6, label="")
     vline!(fig, [SNR_obs]; subplot=sp, color=:black, linewidth=1.4, linestyle=:dot, label="")
     for (ni, N_i) in enumerate(N_values)
-        plot!(fig, SNR_sweep, pvals_by_N[ni][sp];
+        plot!(fig, SNR_sweep, shifted_logit.(pvals_by_N[ni][sp]);
               subplot=sp, color=N_colors[ni], linewidth=N_lwidths[ni],
               linestyle=N_lstyles[ni], label="")
     end
-    annotate!(fig, 0.195, 0.97, text(signal_emb[sp], 7, :black, :right); subplot=sp)
+    annotate!(fig, 0.195, y_hi - 0.25, text(signal_emb[sp], 7, :black, :right); subplot=sp)
     plot!(fig; subplot=sp,
-          xlims=(0.0, 0.20), ylims=(-0.04, 1.04),
+          xlims=(0.0, 0.20), ylims=(y_lo, y_hi),
+          # explicit tick labels override `yformatter`, so blank them past the first column
+          yticks=(y_ticks, fp ? string.(p_ticks) : fill("", length(p_ticks))),
           xlabel="", ylabel=fp ? L"$p$-value" : "",
-          yformatter=fp ? :auto : _->"",
           left_margin=fp ? 14Plots.mm : 0Plots.mm,
           right_margin=sp < 5 ? -10Plots.mm : 2Plots.mm,
           legend=false, title=signal_titles[sp])
@@ -310,6 +329,6 @@ for (ni, N_i) in enumerate(N_values)
           label=N_labels[ni])
 end
 
-savefig(fig, joinpath(figure_folder, "majorization_max_noise.png"))
-savefig(fig, joinpath(figure_folder, "majorization_max_noise.pdf"))
-println("Saved to $(figure_folder)/majorization_max_noise.{png,pdf}")
+savefig(fig, joinpath(figure_folder, "figure5.png"))
+savefig(fig, joinpath(figure_folder, "figure5.pdf"))
+println("Saved to $(figure_folder)/figure5.{png,pdf}")

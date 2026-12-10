@@ -4,6 +4,10 @@
 #   - Figure 4 (CE_plane_fivepanel),
 # Author : Facundo Sapienza
 # Date   : 2026-07-20
+#
+# Run from the root of the repository:
+#   julia --project=examples examples/figure3_4.jl
+# The script activates the examples environment itself. Figures are written to examples/figures/.
 # ============================================================
 
 ENV["GKSwstype"] = "100"
@@ -11,28 +15,34 @@ ENV["GKSwstype"] = "100"
 import Pkg
 Pkg.activate(@__DIR__)
 
-using Revise
 using NoisyCE
 using Plots
 using LaTeXStrings
 using ComplexityMeasures
+using StatsOrdinalPatterns: test_op_majorization
 using DifferentialEquations
 using StochasticDiffEq
 using Statistics
 using Printf
 using Random
 
-# Packege not available to install
+# Brownian.jl is not registered; the examples environment pins it to a fixed GitHub commit
 using Brownian
+
+# Lorenz curve (same definition as the open ComplexityMeasures.jl PR)
+lorenz_curve(p) = cumsum(sort(p; rev=true))
+
+maj_ext(probs) = [0.0; lorenz_curve(probs)]
 
 # ------------------------------------------------------------
 # Constants
 # ------------------------------------------------------------
 
 const figure_folder = joinpath(@__DIR__, "figures")
+mkpath(figure_folder)
 
-# const N = 10000
-const N = 1000000
+const N = 10000
+# const N = 1000000
 
 # Per-dataset embedding dimension d, lag τ, and saveat δt.
 # Each continuous simulation runs from t=0 to N*δt (time-independent models).
@@ -56,6 +66,28 @@ n_ρ_grad = 11
 ρ_colors   = [cgrad(:viridis)[x] for x in range(0.95, 0.05; length=n_ρ_grad)]
 
 const λ_fix = 0.0
+
+# Majorization test (H₀: p_clean ≻ p_noisy), see `test_op_majorization` in
+# StatsOrdinalPatterns. `sampling` is the resampling scheme of the bootstrap:
+#   :multinomial    - patterns treated as i.i.d., counts resampled from a multinomial
+#   :blockbootstrap - moving-block resampling of the pattern sequence, block length
+#                     `block_size(d, τ)`, which preserves the dependence between
+#                     patterns computed over overlapping windows
+const sampling   = :blockbootstrap
+const B_test     = 1000                  # bootstrap replicates per test
+block_size(d, τ) = (d - 1) * τ           # span of one ordinal pattern
+
+function majorization_pvalue(x_clean, x_noisy, d, τ)
+    if sampling == :multinomial
+        r = test_op_majorization(x_clean, x_noisy, B_test; m=d, d=τ)
+    elseif sampling == :blockbootstrap
+        r = test_op_majorization(x_clean, x_noisy, B_test; m=d, d=τ,
+                                 block_size=block_size(d, τ))
+    else
+        error("unknown sampling = $sampling; use :multinomial or :blockbootstrap")
+    end
+    return r.boot_pval
+end
 
 # ------------------------------------------------------------
 # Signal generation
@@ -127,8 +159,11 @@ x_ou, σ_ou = let
 end
 
 # Fractional Brownian Motion
-H_fbm = 0.91   # Hurst exponent: H < 0.5 antipersistent, H = 0.5 Brownian, H > 0.5 persistent
+H_fbm = 0.90   # Hurst exponent: H < 0.5 antipersistent, H = 0.5 Brownian, H > 0.5 persistent
 x_fbm, σ_fbm = let
+    # Brownian.jl draws from the global RNG (rand(::FBM) takes no RNG argument), so seed it
+    # here to make the fBm path reproducible.
+    Random.seed!(666)
     # p = FBM(0.0:(1/N):1.0, H_fbm)
     p = FBM(0.0:1.0:(N), H_fbm)
     # x_raw = rand(p, fbm=false)
@@ -153,19 +188,12 @@ end
 # ------------------------------------------------------------
 
 _ord_probs = (x, d, τ) -> vec(first(allprobabilities_and_outcomes(OrdinalPatterns(; m=d, τ=τ), x)))
-_n_pat     = (d, τ)   -> N - (d - 1) * τ   # effective ordinal window count
 
 prob_henon_clean  = _ord_probs(x_henon,        d_henon,  τ_henon)
 prob_logis_clean  = _ord_probs(x_logis,        d_logis,  τ_logis)
 prob_lorenz_clean = _ord_probs(x_lorenz_norm,  d_lorenz, τ_lorenz)
 prob_ou_clean     = _ord_probs(x_ou,           d_ou,     τ_ou)
 prob_fbm_clean    = _ord_probs(x_fbm,          d_fbm,    τ_fbm)
-
-N_pat_henon  = _n_pat(d_henon,  τ_henon)
-N_pat_logis  = _n_pat(d_logis,  τ_logis)
-N_pat_lorenz = _n_pat(d_lorenz, τ_lorenz)
-N_pat_ou     = _n_pat(d_ou,     τ_ou)
-N_pat_fbm    = _n_pat(d_fbm,    τ_fbm)
 
 # ------------------------------------------------------------
 # White noise sweep: fixed noise realization, varying σ
@@ -178,11 +206,18 @@ rng_white = MersenneTwister(2025)
 ε_ou     = randn(rng_white, N)
 ε_fbm    = randn(rng_white, N)
 
-probs_henon_σgrad  = [_ord_probs(x_henon        .+ snr .* σ_henon .* ε_henon,  d_henon,  τ_henon)  for snr in SNR_grad]
-probs_logis_σgrad  = [_ord_probs(x_logis        .+ snr .* σ_logis .* ε_logis,  d_logis,  τ_logis)  for snr in SNR_grad]
-probs_lorenz_σgrad = [_ord_probs(x_lorenz_norm  .+ snr .* σ_lorenz .* ε_lorenz, d_lorenz, τ_lorenz) for snr in SNR_grad]
-probs_ou_σgrad     = [_ord_probs(x_ou           .+ snr .* σ_ou  .* ε_ou,  d_ou,  τ_ou)  for snr in SNR_grad]
-probs_fbm_σgrad    = [_ord_probs(x_fbm          .+ snr .* σ_fbm .* ε_fbm, d_fbm, τ_fbm) for snr in SNR_grad]
+# Noisy series are kept: the block bootstrap of the majorization test resamples them.
+x_henon_σgrad  = [x_henon        .+ snr .* σ_henon  .* ε_henon  for snr in SNR_grad]
+x_logis_σgrad  = [x_logis        .+ snr .* σ_logis  .* ε_logis  for snr in SNR_grad]
+x_lorenz_σgrad = [x_lorenz_norm  .+ snr .* σ_lorenz .* ε_lorenz for snr in SNR_grad]
+x_ou_σgrad     = [x_ou           .+ snr .* σ_ou     .* ε_ou     for snr in SNR_grad]
+x_fbm_σgrad    = [x_fbm          .+ snr .* σ_fbm    .* ε_fbm    for snr in SNR_grad]
+
+probs_henon_σgrad  = [_ord_probs(x, d_henon,  τ_henon)  for x in x_henon_σgrad]
+probs_logis_σgrad  = [_ord_probs(x, d_logis,  τ_logis)  for x in x_logis_σgrad]
+probs_lorenz_σgrad = [_ord_probs(x, d_lorenz, τ_lorenz) for x in x_lorenz_σgrad]
+probs_ou_σgrad     = [_ord_probs(x, d_ou,     τ_ou)     for x in x_ou_σgrad]
+probs_fbm_σgrad    = [_ord_probs(x, d_fbm,    τ_fbm)    for x in x_fbm_σgrad]
 
 # ------------------------------------------------------------
 # Correlated noise sweep: AR(1) with fixed σ, varying ρ
@@ -203,30 +238,38 @@ function ar1_noise(n, σ, ρ; seed)
     return ε
 end
 
-probs_henon_ρgrad  = [_ord_probs(x_henon        .+ ar1_noise(N, σ_henon  * SNR_corr_fix, ρ_grad[i]; seed=2000+i), d_henon,  τ_henon)  for i in eachindex(ρ_grad)]
-probs_logis_ρgrad  = [_ord_probs(x_logis        .+ ar1_noise(N, σ_logis  * SNR_corr_fix, ρ_grad[i]; seed=2000+i), d_logis,  τ_logis)  for i in eachindex(ρ_grad)]
-probs_lorenz_ρgrad = [_ord_probs(x_lorenz_norm  .+ ar1_noise(N, σ_lorenz * SNR_corr_fix, ρ_grad[i]; seed=3000+i), d_lorenz, τ_lorenz) for i in eachindex(ρ_grad)]
-probs_ou_ρgrad     = [_ord_probs(x_ou  .+ ar1_noise(N, σ_ou  * SNR_corr_fix, ρ_grad[i]; seed=4000+i), d_ou,  τ_ou)  for i in eachindex(ρ_grad)]
-probs_fbm_ρgrad    = [_ord_probs(x_fbm .+ ar1_noise(N, σ_fbm * SNR_corr_fix, ρ_grad[i]; seed=5000+i), d_fbm, τ_fbm) for i in eachindex(ρ_grad)]
+x_henon_ρgrad  = [x_henon        .+ ar1_noise(N, σ_henon  * SNR_corr_fix, ρ_grad[i]; seed=2000+i) for i in eachindex(ρ_grad)]
+x_logis_ρgrad  = [x_logis        .+ ar1_noise(N, σ_logis  * SNR_corr_fix, ρ_grad[i]; seed=2000+i) for i in eachindex(ρ_grad)]
+x_lorenz_ρgrad = [x_lorenz_norm  .+ ar1_noise(N, σ_lorenz * SNR_corr_fix, ρ_grad[i]; seed=3000+i) for i in eachindex(ρ_grad)]
+x_ou_ρgrad     = [x_ou           .+ ar1_noise(N, σ_ou     * SNR_corr_fix, ρ_grad[i]; seed=4000+i) for i in eachindex(ρ_grad)]
+x_fbm_ρgrad    = [x_fbm          .+ ar1_noise(N, σ_fbm    * SNR_corr_fix, ρ_grad[i]; seed=5000+i) for i in eachindex(ρ_grad)]
+
+probs_henon_ρgrad  = [_ord_probs(x, d_henon,  τ_henon)  for x in x_henon_ρgrad]
+probs_logis_ρgrad  = [_ord_probs(x, d_logis,  τ_logis)  for x in x_logis_ρgrad]
+probs_lorenz_ρgrad = [_ord_probs(x, d_lorenz, τ_lorenz) for x in x_lorenz_ρgrad]
+probs_ou_ρgrad     = [_ord_probs(x, d_ou,     τ_ou)     for x in x_ou_ρgrad]
+probs_fbm_ρgrad    = [_ord_probs(x, d_fbm,    τ_fbm)    for x in x_fbm_ρgrad]
 
 # ------------------------------------------------------------
 # Majorization test p-values
 # H₀: p_clean ≻ p_noisy
 # ------------------------------------------------------------
 
-println("Computing majorization test p-values (σ sweep)...")
-pvals_henon  = [majorization_test(prob_henon_clean,  probs_henon_σgrad[i],  N_pat_henon,  N_pat_henon;  B=1000).p_value for i in eachindex(SNR_grad)]
-pvals_logis  = [majorization_test(prob_logis_clean,  probs_logis_σgrad[i],  N_pat_logis,  N_pat_logis;  B=1000).p_value for i in eachindex(SNR_grad)]
-pvals_lorenz = [majorization_test(prob_lorenz_clean, probs_lorenz_σgrad[i], N_pat_lorenz, N_pat_lorenz; B=1000).p_value for i in eachindex(SNR_grad)]
-pvals_ou     = [majorization_test(prob_ou_clean,  probs_ou_σgrad[i],  N_pat_ou,  N_pat_ou;  B=1000).p_value for i in eachindex(SNR_grad)]
-pvals_fbm    = [majorization_test(prob_fbm_clean, probs_fbm_σgrad[i], N_pat_fbm, N_pat_fbm; B=1000).p_value for i in eachindex(SNR_grad)]
+Random.seed!(2026)   # global RNG, used by the bootstrap inside the test
 
-println("Computing majorization test p-values (ρ sweep)...")
-pvals_henon_ρ  = [majorization_test(prob_henon_clean,  probs_henon_ρgrad[i],  N_pat_henon,  N_pat_henon;  B=1000).p_value for i in eachindex(ρ_grad)]
-pvals_logis_ρ  = [majorization_test(prob_logis_clean,  probs_logis_ρgrad[i],  N_pat_logis,  N_pat_logis;  B=1000).p_value for i in eachindex(ρ_grad)]
-pvals_lorenz_ρ = [majorization_test(prob_lorenz_clean, probs_lorenz_ρgrad[i], N_pat_lorenz, N_pat_lorenz; B=1000).p_value for i in eachindex(ρ_grad)]
-pvals_ou_ρ     = [majorization_test(prob_ou_clean,  probs_ou_ρgrad[i],  N_pat_ou,  N_pat_ou;  B=1000).p_value for i in eachindex(ρ_grad)]
-pvals_fbm_ρ    = [majorization_test(prob_fbm_clean, probs_fbm_ρgrad[i], N_pat_fbm, N_pat_fbm; B=1000).p_value for i in eachindex(ρ_grad)]
+println("Computing majorization test p-values (σ sweep, $sampling)...")
+pvals_henon  = [majorization_pvalue(x_henon,       x, d_henon,  τ_henon)  for x in x_henon_σgrad]
+pvals_logis  = [majorization_pvalue(x_logis,       x, d_logis,  τ_logis)  for x in x_logis_σgrad]
+pvals_lorenz = [majorization_pvalue(x_lorenz_norm, x, d_lorenz, τ_lorenz) for x in x_lorenz_σgrad]
+pvals_ou     = [majorization_pvalue(x_ou,          x, d_ou,     τ_ou)     for x in x_ou_σgrad]
+pvals_fbm    = [majorization_pvalue(x_fbm,         x, d_fbm,    τ_fbm)    for x in x_fbm_σgrad]
+
+println("Computing majorization test p-values (ρ sweep, $sampling)...")
+pvals_henon_ρ  = [majorization_pvalue(x_henon,       x, d_henon,  τ_henon)  for x in x_henon_ρgrad]
+pvals_logis_ρ  = [majorization_pvalue(x_logis,       x, d_logis,  τ_logis)  for x in x_logis_ρgrad]
+pvals_lorenz_ρ = [majorization_pvalue(x_lorenz_norm, x, d_lorenz, τ_lorenz) for x in x_lorenz_ρgrad]
+pvals_ou_ρ     = [majorization_pvalue(x_ou,          x, d_ou,     τ_ou)     for x in x_ou_ρgrad]
+pvals_fbm_ρ    = [majorization_pvalue(x_fbm,         x, d_fbm,    τ_fbm)    for x in x_fbm_ρgrad]
 println("Done.")
 
 # ------------------------------------------------------------
@@ -238,14 +281,12 @@ println("Done.")
 #   col 5: legend
 # ------------------------------------------------------------
 
-maj_ext(probs) = [0.0; majorization_curve(probs)]
-
-N_plot       = 200
-plot_idx_disc     = 9800:9900
-plot_idx_logis    = 9800:9859
+N_plot      = 200
+plot_idx_disc     = (N - N_plot):(N - N_plot + 39) |> collect
+plot_idx_logis    = (N - N_plot):(N - N_plot + 39) |> collect
 plot_idx_cont     = (N - N_plot + 1):N |> collect
 # Inset: consecutive original samples so individual data points are visible.
-n_inset      = 20           # number of consecutive original samples to show
+n_inset      = 10           # number of consecutive original samples to show
 inset_start  = N - N_plot + 10           # starting original index (late in signal)
 inset_orig   = inset_start:(inset_start + n_inset - 1)
 α_level     = 0.05
@@ -264,7 +305,7 @@ lay = @layout [grid(5, 4); b{0.07h}]
 fig = plot(layout=lay, size=(1150, 1350), dpi=600,
            guidefontsize=8, tickfontsize=7, legendfontsize=7,
            framestyle=:axes, grid=:none,
-           left_margin=0Plots.mm, right_margin=0Plots.mm,
+           left_margin=8Plots.mm, right_margin=0Plots.mm,
            top_margin=2Plots.mm, bottom_margin=2Plots.mm,
            legend=false)
 
@@ -316,8 +357,10 @@ function draw_row!(row, x_clean, ε_white, d_ds, τ_ds, Δt_ds, t_axis, xlabel_t
     # Inset panel: consecutive original samples with lines + scatter
     plot!(fig; inset=(sp_ts, bbox(0.54, 0.50, 0.43, 0.45)), subplot=sp_inset,
           framestyle=:box, grid=false, xticks=nothing, yticks=nothing,
-          background_color_inside=RGBA(1,1,1,0.85))
-    for (i, ts) in enumerate(noisy_ts)
+          background_color_inside=:white)
+    inset_snr_idx = round.(Int, range(1, n_SNR_grad; length=5))
+    for i in inset_snr_idx
+        ts = noisy_ts[i]
         plot!(fig, t_inset_orig, ts[inset_orig];
               subplot=sp_inset, color=SNR_colors[i], linewidth=1.0, alpha=0.3, label="")
         scatter!(fig, t_inset_orig, ts[inset_orig];
@@ -456,9 +499,9 @@ for k in 1:4
     plot!(fig, [NaN], [NaN]; subplot=legend_idx, label=ρ_lbl, color=ρ_colors[j], linewidth=1.5)
 end
 
-savefig(fig, joinpath(figure_folder, "synthetic_majorization_combined.png"))
-savefig(fig, joinpath(figure_folder, "synthetic_majorization_combined.pdf"))
-println("Saved to $(figure_folder)/synthetic_majorization_combined.{png,pdf}")
+savefig(fig, joinpath(figure_folder, "figure3.png"))
+savefig(fig, joinpath(figure_folder, "figure3.pdf"))
+println("Saved to $(figure_folder)/figure3.{png,pdf}")
 
 # ============================================================
 # CE plane figure: 2×3 panel (5 signals + legend)
@@ -541,6 +584,8 @@ cp1 = draw_CH_panel(H_henon_c,  C_henon_c,  HC_henon_snr,  CH_henon_curves,  "H\
 cp2 = draw_CH_panel(H_logis_c,  C_logis_c,  HC_logis_snr,  CH_logis_curves,  "Logistic Map";            show_ylabel=false, show_xlabel=false)
 cp3 = draw_CH_panel(H_lorenz_c, C_lorenz_c, HC_lorenz_snr, CH_lorenz_curves, "Lorenz";                  show_ylabel=false, show_xlabel=false)
 cp4 = draw_CH_panel(H_ou_c,     C_ou_c,     HC_ou_snr,     CH_ou_curves,     "Ornstein\u2013Uhlenbeck"; show_ylabel=true,  show_xlabel=true)
+plot!(cp4, Shape([0.92, 1.0, 1.0, 0.92], [0.0, 0.0, 0.15, 0.15]);
+      linecolor=:black, linewidth=1.2, linestyle=:dot, fillalpha=0.0, label="")
 cp5 = draw_CH_panel(H_fbm_c,    C_fbm_c,    HC_fbm_snr,    CH_fbm_curves,    "fBm (H=$H_fbm)";          show_ylabel=false, show_xlabel=true)
 
 # Zoom panel: OU process near H ~ 1, C ~ 0
@@ -560,6 +605,7 @@ cp_zoom = let
 
     plot!(p, Hmax, Cmax; color=:black, linewidth=0.9, linestyle=:dash, label="")
     plot!(p, Hmin, Cmin; color=:black, linewidth=0.9, linestyle=:dash, label="")
+    shade_admissible_noise!(p, H_ou_c, C_ou_c, Hmax, Cmax, Hmin, Cmin; color=:steelblue, alpha=0.20)
 
     plot!(p, [H_ou_c; Hs], [C_ou_c; Cs]; color=:gray, linewidth=0.8, alpha=0.5, label="")
     for i in eachindex(SNR_grad)
@@ -604,9 +650,9 @@ fig_ce = plot(cp1, cp2, cp3, cp4, cp_zoom, cp5, cp_leg;
               layout = @layout([grid(2, 3) c{0.15w}]),
               size   = (1050, 600), dpi=600)
 
-savefig(fig_ce, joinpath(figure_folder, "CE_plane_fivepanel.png"))
-savefig(fig_ce, joinpath(figure_folder, "CE_plane_fivepanel.pdf"))
-println("Saved to $(figure_folder)/CE_plane_fivepanel.{png,pdf}")
+savefig(fig_ce, joinpath(figure_folder, "figure4.png"))
+savefig(fig_ce, joinpath(figure_folder, "figure4.pdf"))
+println("Saved to $(figure_folder)/figure4.{png,pdf}")
 
 # ------------------------------------------------------------
 # H and C vs SNR — one line per signal

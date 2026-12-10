@@ -1,19 +1,21 @@
 name = "NoisyCE"
 uuid = "c3f3777e-a493-47fb-88ac-35f075ee333f"
 authors = ["Facundo Sapienza"]
-version = "0.0.1"
+version = "1.0.0"
 
 [deps]
 ComplexityMeasures = "ab4b797d-85ee-42ba-b621-05d793b346a2"
-DifferentialEquations = "0c46a032-eb83-5123-abaf-570d42b7fbaa"
-Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
-Infiltrator = "5903a43b-9cc3-4c30-8d17-598619ec4e9b"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Plots = "91a5bcdd-55d7-5caf-9e0b-520d859cae80"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
-StochasticDiffEq = "789caeaf-c7a9-5a7d-9973-96adeb23e2a0"
 
 [compat]
+ComplexityMeasures = "3.12"
+LinearAlgebra = "1"
+Plots = "1.41"
+Random = "1"
+Statistics = "1"
+Test = "1"
 julia = "1.10"
 
 [extras]

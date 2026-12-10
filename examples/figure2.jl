@@ -1,21 +1,29 @@
 # ============================================================
 # Generates:
-#   - Figure 2 (pvalue_qqplot),
+#   - Figure 2,
 # Author : Facundo Sapienza
 # Date   : 2026-07-20
+#
+# Run from the root of the repository:
+#   julia --project=examples examples/figure2.jl
+# The script activates the examples environment itself. Figures are written to examples/figures/.
 # ============================================================
 
 
 import Pkg
 Pkg.activate(@__DIR__)
 
-using Revise
 using NoisyCE
+using StatsOrdinalPatterns: test_op_majorization
 using Distributions
 using CairoMakie
 using LaTeXStrings
 using Random
 using Statistics
+
+# Lorenz curve and majorization check (same definitions as the open ComplexityMeasures.jl PR)
+lorenz_curve(p) = cumsum(sort(p; rev=true))
+majorizes(p, q; atol=0.0) = all(lorenz_curve(p) .>= lorenz_curve(q) .- atol)
 
 # ------------------------------------------------------------
 # Four distributions:
@@ -31,15 +39,21 @@ using Statistics
 #   Test 4 (crossing):   H₀: p1 ≻ p4  →  false (curves cross), p-values small
 # ------------------------------------------------------------
 
-const N_sim = 5000   # number of simulation repetitions
+const N_sim = 10000   # number of simulation repetitions
 const n     = 4000   # sample size for each draw
 const d     = 120    # number of bins
-const B     = 1000   # bootstrap replicates per test
+const B     = 10000   # bootstrap replicates per test
 const seed  = 666
 const lw    = 1.5    # line width for majorization curves
 const lw_pv = 2.5    # line width for QQ and CDF plots
 
-rng = MersenneTwister(seed)
+# Resampling scheme of the majorization test. The samples here are drawn directly from
+# the probability vectors, so there is no pattern sequence to block-resample: only
+# `:multinomial` applies (see `test_op_majorization` in StatsOrdinalPatterns).
+const sampling = :multinomial
+
+rng = MersenneTwister(seed)   # draws of the finite samples p̂, q̂
+Random.seed!(seed)            # global RNG, used by the bootstrap inside the test
 
 p1 = let w = exp.(-3.0 .* (0:d-1) ./ d); w ./= sum(w) end    # strongly concentrated   (highest curve)
 p2 = let w = exp.(-2.85 .* (0:d-1) ./ d); w ./= sum(w) end    # moderately concentrated (middle curve)
@@ -59,19 +73,28 @@ p4 = let
 end
 
 # Ordering: p1 ≻ p2 ≻ p3; p4 crosses p1 at rank 0.30
-@assert all(NoisyCE.majorization_curve(p1) .>= NoisyCE.majorization_curve(p2) .- 1e-12) "p1 ≻ p2 failed"
-@assert any(NoisyCE.majorization_curve(p1) .< NoisyCE.majorization_curve(p4) .- 1e-12)  "p4 should be above p1 before rank 0.30"
+@assert majorizes(p1, p2; atol=1e-12) "p1 ≻ p2 failed"
+@assert any(lorenz_curve(p1) .< lorenz_curve(p4) .- 1e-12) "p4 should be above p1 before rank 0.30"
 println("Distributions confirmed: p1 ≻ p2 ≻ p3, p4 crosses p1 at rank 0.30")
 
 bar_width = 40
 
+# p-value of H₀: p̂ ≻ q̂ for one pair of finite samples, with the chosen resampling scheme
+function majorization_pvalue(p̂, q̂)
+    if sampling == :multinomial
+        return test_op_majorization(p̂, q̂, n, n, B).boot_pval
+    else
+        error("sampling = $sampling is not available from probability vectors; use :multinomial")
+    end
+end
+
 function run_test(label, dist_p, dist_q)
-    println("\nRunning $N_sim simulations: $label...")
+    println("\nRunning $N_sim simulations: $label ($sampling)...")
     pvals = Vector{Float64}(undef, N_sim)
     for i in 1:N_sim
         p̂ = rand(rng, Multinomial(n, dist_p)) ./ n
         q̂ = rand(rng, Multinomial(n, dist_q)) ./ n
-        pvals[i] = majorization_test(p̂, q̂, n, n; B=B).p_value
+        pvals[i] = majorization_pvalue(p̂, q̂)
         filled = round(Int, bar_width * i / N_sim)
         print("\r[$("█"^filled)$("░"^(bar_width-filled))] $i/$N_sim")
     end
@@ -93,10 +116,10 @@ pvals_cross    = run_test("H₀: p1 ≻ p4 (crossing)",  p1, p4)
 c1, c2, c3, c4 = :steelblue, :crimson, :seagreen, :darkorange
 
 ranks = collect(0:d) ./ d
-S1 = [0.0; NoisyCE.majorization_curve(p1)]
-S2 = [0.0; NoisyCE.majorization_curve(p2)]
-S3 = [0.0; NoisyCE.majorization_curve(p3)]
-S4 = [0.0; NoisyCE.majorization_curve(p4)]
+S1 = [0.0; lorenz_curve(p1)]
+S2 = [0.0; lorenz_curve(p2)]
+S3 = [0.0; lorenz_curve(p3)]
+S4 = [0.0; lorenz_curve(p4)]
 
 uniform_quantiles = (1:N_sim) ./ (N_sim + 1)
 
@@ -129,7 +152,7 @@ axislegend(ax_maj; position=:rb, title="Curves")
 
 # ---- Right panel: QQ plot (spans both rows) ----
 ax_qq = Axis(fig[1:2, 4];
-    xlabel="Uniform(0,1) quantiles", ylabel="Empirical p-value quantiles",
+    xlabel="Quantiles", ylabel="Empirical p-value quantiles",
     title="QQ plot",
     limits=((0, 1), (0, 1)),
     aspect=AxisAspect(1))
@@ -137,7 +160,7 @@ ax_qq = Axis(fig[1:2, 4];
 # α=0.05 shaded region drawn first so it sits under all curves
 band!(ax_qq, [0, 1], [0, 0], [0.05, 0.05]; color=(:gray, 0.2))
 lines!(ax_qq, [0, 1], [0.05, 0.05]; color=:gray, linewidth=1.0, label=L"\alpha=0.05")
-lines!(ax_qq, [0, 1], [0, 1];                                      color=:black, linewidth=lw_pv, linestyle=:dash, label="Uniform")
+lines!(ax_qq, [0, 1], [0, 1];                                      color=:black, linewidth=lw_pv, linestyle=:dash, label=L"\mathrm{Uniform}")
 lines!(ax_qq, uniform_quantiles, sort(pvals_boundary); color=c1,   linewidth=lw_pv, label=L"p_1 \succ p_1")
 lines!(ax_qq, uniform_quantiles, sort(pvals_strict);   color=c2,   linewidth=lw_pv, label=L"p_1 \succ p_2")
 lines!(ax_qq, uniform_quantiles, sort(pvals_power);    color=c3,   linewidth=lw_pv, label=L"p_1 \nsucc p_3")
@@ -157,7 +180,7 @@ function make_zoom_axis!(fig, row, col, pA, pB, SA, SB, colA, colB, lA, lB, titl
         col_line = p_true === pA ? colA : colB
         for _ in 1:n_resample
             p̂ = rand(rng, Multinomial(n, p_true)) ./ n
-            S = [0.0; NoisyCE.majorization_curve(p̂)]
+            S = [0.0; lorenz_curve(p̂)]
             lines!(ax, ranks, S; color=col_line, linewidth=1.2, alpha=0.25)
         end
     end
@@ -185,6 +208,7 @@ colsize!(fig.layout, 4, Relative(0.333))
 # Remove row gap between the two zoom rows
 rowgap!(fig.layout, 1, 0)
 
-save(joinpath(@__DIR__, "figures", "pvalue_qqplot.png"), fig; px_per_unit=4)
-save(joinpath(@__DIR__, "figures", "pvalue_qqplot.pdf"), fig)
-println("\nSaved figures/pvalue_qqplot.png and .pdf")
+mkpath(joinpath(@__DIR__, "figures"))
+save(joinpath(@__DIR__, "figures", "figure2.png"), fig; px_per_unit=4)
+save(joinpath(@__DIR__, "figures", "figure2.pdf"), fig)
+println("\nSaved figures/figure2.png and .pdf")
