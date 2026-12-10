@@ -160,6 +160,9 @@ end
 # Fractional Brownian Motion
 H_fbm = 0.90   # Hurst exponent: H < 0.5 antipersistent, H = 0.5 Brownian, H > 0.5 persistent
 x_fbm, σ_fbm = let
+    # Brownian.jl draws from the global RNG (rand(::FBM) takes no RNG argument), so seed it
+    # here to make the fBm path reproducible.
+    Random.seed!(666)
     # p = FBM(0.0:(1/N):1.0, H_fbm)
     p = FBM(0.0:1.0:(N), H_fbm)
     # x_raw = rand(p, fbm=false)
