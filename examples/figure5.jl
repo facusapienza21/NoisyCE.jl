@@ -14,7 +14,6 @@ ENV["GKSwstype"] = "100"
 import Pkg
 Pkg.activate(@__DIR__)
 
-using Revise
 using NoisyCE
 using Plots
 using LaTeXStrings

@@ -14,15 +14,17 @@
 import Pkg
 Pkg.activate(@__DIR__)
 
-using Revise
 using NoisyCE
-using ComplexityMeasures: lorenz_curve, majorizes
 using StatsOrdinalPatterns: test_op_majorization
 using Distributions
 using CairoMakie
 using LaTeXStrings
 using Random
 using Statistics
+
+# Lorenz curve and majorization check (same definitions as the open ComplexityMeasures.jl PR)
+lorenz_curve(p) = cumsum(sort(p; rev=true))
+majorizes(p, q; atol=0.0) = all(lorenz_curve(p) .>= lorenz_curve(q) .- atol)
 
 # ------------------------------------------------------------
 # Four distributions:

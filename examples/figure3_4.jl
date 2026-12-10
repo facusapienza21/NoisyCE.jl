@@ -15,7 +15,6 @@ ENV["GKSwstype"] = "100"
 import Pkg
 Pkg.activate(@__DIR__)
 
-using Revise
 using NoisyCE
 using Plots
 using LaTeXStrings
@@ -29,6 +28,11 @@ using Random
 
 # Packege not available to install
 using Brownian
+
+# Lorenz curve (same definition as the open ComplexityMeasures.jl PR)
+lorenz_curve(p) = cumsum(sort(p; rev=true))
+
+maj_ext(probs) = [0.0; lorenz_curve(probs)]
 
 # ------------------------------------------------------------
 # Constants
