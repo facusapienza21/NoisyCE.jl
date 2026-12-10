@@ -5,9 +5,9 @@
 # Author : Facundo Sapienza
 # Date   : 2026-07-20
 #
-# Run from the terminal, inside the examples/ directory:
-#   julia --project=. "examples/figure3_4.jl"
-# The script activates the examples environment itself. Figures are written to figures/.
+# Run from the root of the repository:
+#   julia --project=examples examples/figure3_4.jl
+# The script activates the examples environment itself. Figures are written to examples/figures/.
 # ============================================================
 
 ENV["GKSwstype"] = "100"
@@ -26,7 +26,7 @@ using Statistics
 using Printf
 using Random
 
-# Packege not available to install
+# Brownian.jl is not registered; the examples environment pins it to a fixed GitHub commit
 using Brownian
 
 # Lorenz curve (same definition as the open ComplexityMeasures.jl PR)
@@ -277,9 +277,7 @@ println("Done.")
 #   col 5: legend
 # ------------------------------------------------------------
 
-maj_ext(probs) = [0.0; lorenz_curve(probs)]
-
-N_plot       = 200
+N_plot      = 200
 plot_idx_disc     = (N - N_plot):(N - N_plot + 39) |> collect
 plot_idx_logis    = (N - N_plot):(N - N_plot + 39) |> collect
 plot_idx_cont     = (N - N_plot + 1):N |> collect

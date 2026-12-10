@@ -4,10 +4,9 @@
 # Author : Facundo Sapienza
 # Date   : 2026-07-20
 #
-# Run from the terminal, inside the examples/ directory:
-#   julia --project=. examples/figure2.jl
-# The script activates the examples environment itself, so `--project=.` only
-# avoids loading the default environment first. Figures are written to figures/.
+# Run from the root of the repository:
+#   julia --project=examples examples/figure2.jl
+# The script activates the examples environment itself. Figures are written to examples/figures/.
 # ============================================================
 
 
