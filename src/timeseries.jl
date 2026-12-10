@@ -1,5 +1,3 @@
-using LinearAlgebra
-
 export add_noise, ordinal_entropy_complexity, plot_CH_plane, shade_admissible_noise!
 
 # ------------------------------------------------------------
